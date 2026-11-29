@@ -228,6 +228,40 @@ export async function updateBookingFields(id, fields) {
   await axios.patch(url(), [{ id: Number(id), fields }], { headers: hdrs() });
 }
 
+/**
+ * Single-fetch snapshot of both occupied seat labels and per-seat status map
+ * ("pending" | "confirmed") for an event. Avoids making two parallel GETs to
+ * NocoDB on every live poll tick.
+ */
+export async function occupiedAndStates(eventId) {
+  const recs = await listBookingsForEvent(eventId);
+  const taken = [];
+  const map = {};
+  for (const r of recs) {
+    const rawSt = r.fields?.Status;
+    if (rawSt === CANCELLED) continue;
+    const st = String(rawSt || "").toLowerCase();
+    let arr = r.fields?.Seats;
+    if (typeof arr === "string") {
+      try {
+        arr = JSON.parse(arr);
+      } catch {
+        arr = [];
+      }
+    }
+    if (!Array.isArray(arr)) continue;
+    taken.push(...arr);
+    if (st === PENDING || st === CONFIRMED) {
+      for (const s of arr) {
+        const k = String(s).toUpperCase();
+        if (map[k] === CONFIRMED) continue;
+        map[k] = st;
+      }
+    }
+  }
+  return { occupied: taken, seatStates: map };
+}
+
 export const STATUSES = { PENDING, CONFIRMED, CANCELLED, RESERVED, PAID };
 export const isPaidStatus = (s) =>
   ["pending", "confirmed", "paid"].includes(String(s || "").toLowerCase());

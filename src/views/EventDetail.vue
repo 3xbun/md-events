@@ -46,6 +46,10 @@
           <i class="fa-duotone fa-solid fa-calendar"></i>
           <span>{{ saleBanner.text }}</span>
         </div>
+        <div v-if="seatsTakenWarn" class="finance-mix-warn seats-taken-warn">
+          <i class="fa-duotone fa-solid fa-triangle-exclamation"></i>
+          <span>{{ t("error_seats_taken") }}</span>
+        </div>
         <div v-if="financeMixWarn" class="finance-mix-warn">
           <i class="fa-duotone fa-solid fa-ban"></i>
           <span>{{ t("error_finance_mix") }}</span>
@@ -116,14 +120,21 @@
             {{ t("clear_selection") }}
           </button>
         </div>
-        <router-link
-          :to="`/checkout/${event.id}`"
+        <button
+          type="button"
           class="btn btn-primary cta"
-          @click.prevent="startCheckout"
+          :disabled="checkingOut"
+          @click="startCheckout"
         >
-          <i class="fa-duotone fa-solid fa-credit-card"></i>
+          <i
+            :class="
+              checkingOut
+                ? 'fa-solid fa-spinner fa-spin'
+                : 'fa-duotone fa-solid fa-credit-card'
+            "
+          ></i>
           {{ t("proceed_payment") }}
-        </router-link>
+        </button>
       </section>
       <div v-else class="state no-sel">{{ t("no_seats_selected") }}</div>
     </template>
@@ -135,8 +146,8 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "../i18n.js";
 import { getEvent } from "../api/events.js";
-import { occupiedSeats, seatStates as fetchSeatStates } from "../api/bookings.js";
-import { setSelection } from "../selection.js";
+import { occupiedAndStates } from "../api/bookings.js";
+import { setSelection, consumeReturnNotice } from "../selection.js";
 import {
   priceGroups,
   rowColorMap,
@@ -160,6 +171,7 @@ const router = useRouter();
 
 const event = ref(null);
 const loading = ref(true);
+const checkingOut = ref(false);
 const occupied = ref([]);
 const seatStates = ref({});
 const selected = ref([]);
@@ -183,6 +195,17 @@ function showFinanceMixWarn() {
   financeMixWarn.value = true;
   clearTimeout(financeMixTimer);
   financeMixTimer = setTimeout(() => (financeMixWarn.value = false), 3000);
+}
+
+// Real-time seat conflict banner: shown when a seat selected on this map (or
+// carried to checkout) is taken by another customer before payment completes.
+const seatsTakenWarn = ref(false);
+let seatsTakenTimer = null;
+let livePollTimer = null;
+function showSeatsTakenWarn(ms = 6000) {
+  seatsTakenWarn.value = true;
+  clearTimeout(seatsTakenTimer);
+  seatsTakenTimer = setTimeout(() => (seatsTakenWarn.value = false), ms);
 }
 // True when the current selection is ALL finance-flow seats (no normal seats).
 const financeLocked = computed(() =>
@@ -337,10 +360,59 @@ function goBack() {
   if (history.length > 1) router.back();
   else router.push("/");
 }
-function startCheckout() {
-  if (!event.value || !selected.value.length) return;
+async function startCheckout() {
+  if (!event.value || !selected.value.length || checkingOut.value) return;
+  checkingOut.value = true;
+  try {
+    const snap = await occupiedAndStates(event.value.id);
+    occupied.value = snap.occupied;
+    seatStates.value = snap.seatStates;
+    const taken = new Set(snap.occupied.map((s) => String(s).toUpperCase()));
+    if (selected.value.some((s) => taken.has(String(s).toUpperCase()))) {
+      pruneTakenFromSelected(taken);
+      showSeatsTakenWarn();
+      return;
+    }
+  } catch {
+    /* proceed on transient network failure; Checkout also polls & guards */
+  } finally {
+    checkingOut.value = false;
+  }
   setSelection(event.value.id, selected.value, event.value);
   router.push(`/checkout/${event.value.id}`);
+}
+
+function pruneTakenFromSelected(takenSet) {
+  if (!selected.value.length) return false;
+  // Also drop whole bundles if any member seat of a selected bundle was taken.
+  const bundles = parseBundles(event.value);
+  const blocked = new Set(takenSet);
+  for (const b of bundles) {
+    if (b.seats.some((s) => takenSet.has(String(s).toUpperCase()))) {
+      b.seats.forEach((s) => blocked.add(String(s).toUpperCase()));
+    }
+  }
+  const next = selected.value.filter((s) => !blocked.has(String(s).toUpperCase()));
+  if (next.length !== selected.value.length) {
+    selected.value = next;
+    return true;
+  }
+  return false;
+}
+
+async function pollOccupancy() {
+  if (!event.value?.id) return;
+  try {
+    const snap = await occupiedAndStates(event.value.id);
+    occupied.value = snap.occupied;
+    seatStates.value = snap.seatStates;
+    const taken = new Set(snap.occupied.map((s) => String(s).toUpperCase()));
+    if (pruneTakenFromSelected(taken)) {
+      showSeatsTakenWarn();
+    }
+  } catch {
+    /* ignore transient errors */
+  }
 }
 
 async function load() {
@@ -348,17 +420,17 @@ async function load() {
   loading.value = true;
   selected.value = [];
   seatStates.value = {};
+  const notice = consumeReturnNotice();
+  if (notice === "error_seats_taken") {
+    showSeatsTakenWarn(7000);
+  }
   try {
     const ev = await getEvent(id);
     event.value = ev;
     if (ev) {
-      // occupied (blocking) + per-seat pending/confirmed states in parallel.
-      const [occ, states] = await Promise.all([
-        occupiedSeats(ev.id),
-        fetchSeatStates(ev.id),
-      ]);
-      occupied.value = occ;
-      seatStates.value = states;
+      const snap = await occupiedAndStates(ev.id);
+      occupied.value = snap.occupied;
+      seatStates.value = snap.seatStates;
     }
   } catch (e) {
     console.error(e);
@@ -376,9 +448,14 @@ onMounted(() => {
   load();
   // Re-evaluate "not on sale yet" every 30s so seats unlock live.
   tickTimer = setInterval(() => (nowTick.value = Date.now()), 30000);
+  // Real-time occupancy check every 4s while choosing seats.
+  livePollTimer = setInterval(pollOccupancy, 4000);
 });
 onBeforeUnmount(() => {
   if (tickTimer) clearInterval(tickTimer);
+  if (livePollTimer) clearInterval(livePollTimer);
+  if (financeMixTimer) clearTimeout(financeMixTimer);
+  if (seatsTakenTimer) clearTimeout(seatsTakenTimer);
 });
 </script>
 

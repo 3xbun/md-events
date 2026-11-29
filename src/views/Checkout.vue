@@ -216,13 +216,13 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from "vue";
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "../i18n.js";
 import { getEvent } from "../api/events.js";
 import { createBooking, formatPhone, occupiedSeats } from "../api/bookings.js";
 import { saveMyReservation } from "../api/myReservation.js";
-import { getSelection, clearSelection } from "../selection.js";
+import { getSelection, clearSelection, setReturnNotice } from "../selection.js";
 import {
   totalForSeats,
   seatPrice,
@@ -374,6 +374,49 @@ function goBack() {
   router.push(`/event/${route.params.id}`);
 }
 
+let seatWatchTimer = null;
+let redirectedForTaken = false;
+
+function stopSeatWatch() {
+  if (seatWatchTimer) {
+    clearInterval(seatWatchTimer);
+    seatWatchTimer = null;
+  }
+}
+
+function bounceToSeatSelection() {
+  if (redirectedForTaken) return;
+  redirectedForTaken = true;
+  stopSeatWatch();
+  const evId = event.value?.id || route.params.id;
+  clearSelection();
+  setReturnNotice("error_seats_taken");
+  router.replace(`/event/${evId}`);
+}
+
+async function checkSeatsStillFree() {
+  if (redirectedForTaken || paying.value) return false;
+  const evId = event.value?.id || route.params.id;
+  if (!evId || !seats.value.length) return false;
+  try {
+    const occ = await occupiedSeats(evId);
+    const taken = new Set(occ.map((s) => String(s).toUpperCase()));
+    if (seats.value.some((s) => taken.has(String(s).toUpperCase()))) {
+      bounceToSeatSelection();
+      return true;
+    }
+  } catch {
+    /* ignore transient network errors on background poll */
+  }
+  return false;
+}
+
+function startSeatWatch() {
+  stopSeatWatch();
+  checkSeatsStillFree();
+  seatWatchTimer = setInterval(checkSeatsStillFree, 3000);
+}
+
 async function pay() {
   if (!valid.value || paying.value) return;
   // Guard: a seat's sale window may have been (re)set after selection.
@@ -384,17 +427,17 @@ async function pay() {
   paying.value = true;
   error.value = "";
   try {
-    // Guard: the seat map is a snapshot (no live polling) — a selected seat
-    // may have been booked by someone else since the map was loaded.
-    // Re-check occupancy right before creating the booking. A network
-    // failure falls through to the old behavior (availability over safety).
+    // Guard: re-check occupancy right before creating the booking. If any
+    // selected seat was just reserved by someone else, automatically return
+    // back to seat selection with a clear notice.
     const taken = new Set(
       (await occupiedSeats(event.value.id)).map((s) => String(s).toUpperCase())
     );
     if (seats.value.some((s) => taken.has(String(s).toUpperCase()))) {
-      error.value = t("error_seats_taken");
+      bounceToSeatSelection();
       return;
     }
+    stopSeatWatch();
     // Make up a booking code: ME-<6 alnum>.
     const alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let tail = "";
@@ -436,6 +479,7 @@ onMounted(async () => {
   const sel = getSelection();
   seats.value = sel.seats || [];
   event.value = sel.event || null;
+  if (seats.value.length) startSeatWatch();
   try {
     // Prefer the fresh fetch (authoritative zones); fall back to the
     // in-memory event so a failed fetch doesn't blank the checkout.
@@ -443,6 +487,10 @@ onMounted(async () => {
   } catch (e) {
     console.error(e);
   }
+});
+
+onBeforeUnmount(() => {
+  stopSeatWatch();
 });
 </script>
 

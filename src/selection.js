@@ -8,6 +8,7 @@ const state = {
   eventId: null,
   seats: [],
   event: null,
+  noticeKey: null,
 };
 
 export function setSelection(eventId, seats, event) {
@@ -24,4 +25,14 @@ export function clearSelection() {
   state.eventId = null;
   state.seats = [];
   state.event = null;
+}
+
+export function setReturnNotice(key) {
+  state.noticeKey = key;
+}
+
+export function consumeReturnNotice() {
+  const k = state.noticeKey;
+  state.noticeKey = null;
+  return k;
 }
