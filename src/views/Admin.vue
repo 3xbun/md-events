@@ -494,13 +494,28 @@
       <section class="card list-section">
         <div class="list-head">
           <h2 class="section-title">{{ t("booking_history") }}</h2>
+          <div class="status-tabs" role="tablist">
+            <button
+              v-for="tab in statusTabs"
+              :key="tab.key"
+              type="button"
+              role="tab"
+              class="status-tab"
+              :class="[tab.key, { active: bookingFilter === tab.key }]"
+              :aria-selected="bookingFilter === tab.key"
+              @click="bookingFilter = tab.key"
+            >
+              {{ t(tab.key) }}
+              <span class="status-tab-count">{{ tab.count }}</span>
+            </button>
+          </div>
         </div>
-        <div v-if="!bookings.length" class="state empty">
-          {{ t("empty_history") }}
+        <div v-if="!filteredBookings.length" class="state empty">
+          {{ bookings.length ? t("empty_filter", { status: t(bookingFilter) }) : t("empty_history") }}
         </div>
         <div v-else class="booking-rows">
           <div
-            v-for="b in bookings"
+            v-for="b in filteredBookings"
             :key="b.id"
             class="booking-row"
             role="button"
@@ -1223,6 +1238,24 @@ const statusKeyOf = (s) => {
   if (k === "cancelled") return "cancelled";
   return "pending"; // pending + legacy reserved
 };
+
+// ── Booking-history status filter ─────────────────────────────────────────
+// Tabs are the three buckets the pills already use (statusKeyOf), so a
+// booking can never be filed somewhere the list can't show it. Default is
+// pending — that's the queue finance actually works through.
+const bookingFilter = ref("pending");
+const statusTabs = computed(() => {
+  const counts = { pending: 0, confirmed: 0, cancelled: 0 };
+  for (const b of bookings.value) counts[statusKeyOf(b.fields.Status)]++;
+  return [
+    { key: "pending", count: counts.pending },
+    { key: "confirmed", count: counts.confirmed },
+    { key: "cancelled", count: counts.cancelled },
+  ];
+});
+const filteredBookings = computed(() =>
+  bookings.value.filter((b) => statusKeyOf(b.fields.Status) === bookingFilter.value)
+);
 const statusPill = (s) => {
   const k = String(s || "").toLowerCase();
   if (k === "confirmed" || k === "paid") return "on";
@@ -1890,6 +1923,66 @@ onMounted(async () => {
 }
 .list-head .section-title {
   margin: 0;
+}
+/* booking-history status filter */
+.status-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  justify-content: flex-end;
+}
+.status-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.status-tab:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+.status-tab-count {
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+}
+.status-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.status-tab.active .status-tab-count {
+  background: rgba(0, 0, 0, 0.22);
+}
+.status-tab.pending.active {
+  background: var(--pending);
+  border-color: var(--pending);
+  color: #241c00;
+}
+.status-tab.cancelled.active {
+  background: var(--muted);
+  border-color: var(--muted);
+  color: var(--surface);
+}
+@media (max-width: 600px) {
+  .list-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .status-tabs {
+    justify-content: flex-start;
+  }
 }
 .count {
   color: var(--muted);

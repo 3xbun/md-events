@@ -186,6 +186,7 @@ export const en = {
   confirm_delete: "Delete this event?",
   booking_history: "Booking history",
   empty_history: "No bookings yet",
+  empty_filter: "No {status} bookings.",
   status: "Status",
   occupied: "Taken",
   seat_rows: "Rows",
