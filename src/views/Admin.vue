@@ -468,6 +468,14 @@
               {{ soldSeats(ev) }} / {{ sellableCapacity(ev) }}
             </span>
             <div class="er-actions">
+              <button
+                class="btn btn-sm"
+                :title="t('seat_view')"
+                :aria-label="t('seat_view')"
+                @click="openSeatView(ev)"
+              >
+                <i class="fa-duotone fa-solid fa-table-cells"></i>
+              </button>
               <button class="btn btn-sm" @click="edit(ev)">
                 <i class="fa-duotone fa-solid fa-pen"></i>
               </button>
@@ -528,6 +536,68 @@
         </div>
       </section>
     </template>
+
+    <!-- per-event seat view: the real customer map with live booking state.
+         Tap any occupied seat to open that booking; free seats just report. -->
+    <div v-if="seatViewEvent" class="modal-backdrop" @click.self="closeSeatView">
+      <div class="modal seat-view-modal">
+        <button class="modal-close" aria-label="close" @click="closeSeatView">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+        <div class="modal-head sv-head">
+          <div class="sv-head-info">
+            <span class="modal-title">{{ seatViewEvent.fields.Title }}</span>
+            <span class="sv-sub">
+              {{ String(seatViewEvent.fields.ShowDate || "").slice(0, 10) }}
+              <template v-if="seatViewEvent.fields.StartTime">
+                · {{ seatViewEvent.fields.StartTime }}
+              </template>
+            </span>
+          </div>
+          <button
+            class="btn btn-sm"
+            :disabled="seatViewLoading"
+            @click="refreshSeatView"
+          >
+            <i
+              class="fa-duotone fa-solid"
+              :class="seatViewLoading ? 'fa-spinner fa-spin' : 'fa-rotate'"
+            ></i>
+            {{ t("refresh") }}
+          </button>
+        </div>
+        <div class="sv-stats">
+          <span class="sv-stat sv-free">
+            <i class="fa-solid fa-seat"></i> {{ t("seat_free") }} {{ seatViewStats.free }}
+          </span>
+          <span class="sv-stat sv-pending">
+            <i class="fa-solid fa-clock"></i> {{ t("seat_pending") }} {{ seatViewStats.pending }}
+          </span>
+          <span class="sv-stat sv-confirmed">
+            <i class="fa-solid fa-seat"></i> {{ t("seat_confirmed") }} {{ seatViewStats.confirmed }}
+          </span>
+          <span v-if="seatViewStats.reserved" class="sv-stat">
+            <i class="fa-solid fa-lock"></i> {{ t("seat_reserved") }} {{ seatViewStats.reserved }}
+          </span>
+        </div>
+        <div class="sv-grid">
+          <SeatGrid
+            :total-rows="totalRowsOf(seatViewEvent)"
+            :max-column="Number(seatViewEvent.fields.MaxColumn) || 26"
+            :front-rows="frontRowsOf(seatViewEvent)"
+            :occupied="seatViewOccupied"
+            :seat-states="seatViewStates"
+            :row-colors="seatViewRowColors"
+            :reserved-rows="seatViewReserved"
+            :locked-seats="seatViewLocked"
+            :bundle-seats="seatViewBundles"
+            admin-mode
+            @select="onSeatViewSelect"
+          />
+        </div>
+        <p class="hint sv-hint">{{ t("seat_view_hint") }}</p>
+      </div>
+    </div>
 
     <!-- booking detail modal (tap a row to open) -->
     <div
@@ -729,6 +799,7 @@ import {
   listBookingsForEvent,
   setBookingStatus,
   updateBookingFields,
+  snapshotOfBookings,
   formatPaidAt,
   formatCreatedAt,
   formatPhone,
@@ -740,7 +811,7 @@ import {
   lockedSaleSeats,
   parseBundles,
 } from "../price.js";
-import { rowLabel, rowLabelToIndex, totalRowsOf, seatCapacity, widthForRowIndex } from "../layout.js";
+import { rowLabel, rowLabelToIndex, totalRowsOf, frontRowsOf, seatCapacity, widthForRowIndex } from "../layout.js";
 import { sanitizeRichText } from "../richText.js";
 import { fileToImage, encodeToDataUrl } from "../images.js";
 import SeatGrid from "../components/SeatGrid.vue";
@@ -1223,6 +1294,7 @@ async function confirmBooking(b) {
     if (paid) b.fields.PaidAt = paid;
     if (bookNotes.value !== undefined) b.fields.Notes = fields.Notes;
     if (bookSlipUrl.value !== undefined) b.fields.Slip = fields.Slip;
+    if (seatViewEvent.value?.id === b.fields._eventId) refreshSeatView();
   } catch (e) {
     console.error(e);
     showToast(t("save_failed"), "error");
@@ -1237,6 +1309,7 @@ async function cancelBooking(b) {
   try {
     await setBookingStatus(b.id, "cancelled");
     b.fields.Status = "cancelled";
+    if (seatViewEvent.value?.id === b.fields._eventId) refreshSeatView();
   } catch (e) {
     console.error(e);
   } finally {
@@ -1266,6 +1339,146 @@ async function load() {
   } catch (e) {
     console.error(e);
   }
+}
+
+// ── Per-event seat view (admin) ─────────────────────────────────────────────
+// Renders the real customer SeatGrid for one event with live booking state,
+// and taps any occupied seat through to its booking modal. Read-only: nothing
+// here writes to NocoDB.
+const seatViewEvent = ref(null);
+const seatViewOccupied = ref([]);
+const seatViewStates = ref({});
+const seatViewLoading = ref(false);
+
+function seatArrayOf(b) {
+  let arr = b?.fields?.Seats;
+  if (typeof arr === "string") {
+    try {
+      arr = JSON.parse(arr);
+    } catch {
+      arr = [];
+    }
+  }
+  return (Array.isArray(arr) ? arr : []).map((s) => String(s).toUpperCase());
+}
+
+async function openSeatView(ev) {
+  seatViewEvent.value = ev;
+  seatViewOccupied.value = [];
+  seatViewStates.value = {};
+  await refreshSeatView();
+}
+
+function closeSeatView() {
+  seatViewEvent.value = null;
+  seatViewOccupied.value = [];
+  seatViewStates.value = {};
+}
+
+async function refreshSeatView() {
+  const ev = seatViewEvent.value;
+  if (!ev?.id) return;
+  seatViewLoading.value = true;
+  try {
+    const recs = await listBookingsForEvent(ev.id);
+    for (const r of recs) {
+      r.fields._event = ev.fields.Title;
+      r.fields._eventId = ev.id;
+      r.fields._showDate = String(ev.fields.ShowDate || "").slice(0, 10);
+      r.fields._startTime = String(ev.fields.StartTime || "").trim();
+    }
+    // keep the global booking list in sync for this event (one source of truth)
+    bookings.value = bookings.value
+      .filter((b) => b.fields._eventId !== ev.id)
+      .concat(recs);
+    const snap = snapshotOfBookings(recs);
+    seatViewOccupied.value = snap.occupied;
+    seatViewStates.value = snap.seatStates;
+  } catch (e) {
+    console.error(e);
+    showToast(t("save_failed"), "error");
+  } finally {
+    seatViewLoading.value = false;
+  }
+}
+
+const seatViewRowColors = computed(() =>
+  seatViewEvent.value ? rowColorMap(seatViewEvent.value) : {}
+);
+const seatViewReserved = computed(() =>
+  seatViewEvent.value ? reservedRowMap(seatViewEvent.value) : {}
+);
+const seatViewLocked = computed(() =>
+  seatViewEvent.value ? lockedSaleSeats(seatViewEvent.value, Date.now()) : {}
+);
+const seatViewBundles = computed(() => {
+  const map = {};
+  if (!seatViewEvent.value) return map;
+  parseBundles(seatViewEvent.value).forEach((b) => {
+    b.seats.forEach((s, j) => {
+      if (!(s in map)) map[s] = { seats: b.seats, price: b.price, anchor: j === 0 };
+    });
+  });
+  return map;
+});
+// Live hall occupancy: free / pending / confirmed / locked-off rows.
+const seatViewStats = computed(() => {
+  const ev = seatViewEvent.value;
+  if (!ev) return { free: 0, pending: 0, confirmed: 0, reserved: 0 };
+  const cap = seatCapacity(ev);
+  const reserved = Math.max(0, cap - sellableCapacity(ev));
+  let pending = 0;
+  let confirmed = 0;
+  for (const st of Object.values(seatViewStates.value)) {
+    if (st === "pending") pending++;
+    else if (st === "confirmed") confirmed++;
+  }
+  const taken = new Set(seatViewOccupied.value.map((s) => String(s).toUpperCase()));
+  return {
+    free: Math.max(0, cap - reserved - taken.size),
+    pending,
+    confirmed,
+    reserved,
+  };
+});
+
+// Booking occupying `label` for the event currently in the seat view.
+function seatViewBooking(label) {
+  const ev = seatViewEvent.value;
+  if (!ev) return null;
+  const key = String(label).toUpperCase();
+  for (const b of bookings.value) {
+    if (b.fields._eventId !== ev.id) continue;
+    if (String(b.fields.Status || "").toLowerCase() === "cancelled") continue;
+    if (seatArrayOf(b).includes(key)) return b;
+  }
+  return null;
+}
+
+function onSeatViewSelect(payload) {
+  // SeatGrid in adminMode emits the raw seat label string.
+  const label = typeof payload === "string" ? payload : payload?.seats?.[0];
+  if (!label) return;
+  const booking = seatViewBooking(label);
+  if (booking) {
+    openBooking(booking);
+    return;
+  }
+  // Nobody owns it — say WHY it can't be sold, instead of a plain "free".
+  const rz = seatViewReserved.value[String(label).replace(/\d+$/, "")];
+  if (rz) {
+    const who = String(rz.reserved || "").replace(/[.\s]/g, "")
+      ? rz.reserved
+      : t("seat_reserved");
+    showToast(`${t("reserved_for")}: ${who}`, "ok", 2500);
+    return;
+  }
+  const locked = seatViewLocked.value[label];
+  if (locked) {
+    showToast(`${t("sale_starts_short")} ${String(locked).replace("T", " ")}`, "ok", 2500);
+    return;
+  }
+  showToast(t("seat_view_free", { seat: label }), "ok", 2000);
 }
 
 async function loadBookings() {
@@ -1756,6 +1969,19 @@ onMounted(async () => {
 .er-actions {
   display: flex;
   gap: 0.4rem;
+  flex: none;
+}
+/* phones: the icon buttons can't fit beside the event title (4 of them now) —
+   let the row wrap so the actions drop to their own line instead of pushing
+   the page into horizontal scroll. */
+@media (max-width: 600px) {
+  .event-row {
+    flex-wrap: wrap;
+  }
+  .er-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 .br-actions {
   display: flex;
@@ -1889,6 +2115,86 @@ onMounted(async () => {
   flex-direction: column;
   gap: 0.9rem;
   box-shadow: var(--shadow);
+}
+/* per-event seat view modal (admin) */
+.modal.seat-view-modal {
+  max-width: 980px;
+  /* flex item: without this the grid's min-content width pushes the modal
+     wider than the viewport on phones (page-level horizontal scroll) */
+  min-width: 0;
+}
+.sv-head {
+  align-items: flex-start;
+}
+.sv-head-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.sv-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.sv-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.sv-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.sv-stat i {
+  font-size: 0.75rem;
+}
+.sv-stat.sv-free i,
+.sv-stat.sv-free b {
+  color: var(--free);
+}
+.sv-stat.sv-pending {
+  border-color: rgba(227, 179, 65, 0.45);
+  color: var(--pending);
+}
+.sv-stat.sv-pending i {
+  color: var(--pending);
+}
+.sv-stat.sv-confirmed {
+  border-color: rgba(120, 130, 145, 0.45);
+}
+.sv-stat.sv-confirmed i {
+  color: var(--confirmed);
+}
+.sv-grid {
+  overflow: auto;
+}
+/* SeatGrid's section is a centred flex column, so the grid sizes to its
+   max-content width and blows out the modal on phones. Let it fill the modal
+   (1fr columns then shrink instead of forcing horizontal page scroll). */
+.sv-grid :deep(.grid-section) {
+  align-items: stretch;
+}
+.sv-grid :deep(.seat-grid) {
+  width: 100%;
+}
+.sv-hint {
+  margin: 0;
+}
+/* phones: 9px cells are untappable — keep a readable minimum and scroll the
+   map inside the modal instead (pinch-zoom still works too). */
+@media (max-width: 600px) {
+  .modal.seat-view-modal {
+    padding: 0.85rem;
+  }
+  .sv-grid :deep(.seat-grid) {
+    min-width: 580px;
+  }
 }
 .modal-close {
   position: absolute;

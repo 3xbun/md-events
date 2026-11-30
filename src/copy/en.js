@@ -36,6 +36,11 @@ export const en = {
   zone_add_locked: "Add locked zone",
   preview_map: "Map preview",
   preview_map_painting: "Map preview — click seats to paint",
+  seat_view: "Seat view",
+  seat_view_hint:
+    "Tap any occupied seat to open its booking. Grey = confirmed, gold clock = pending payment.",
+  seat_view_free: "Seat {seat} is free",
+  refresh: "Refresh",
   seat_not_on_sale: "Not on sale yet",
   seat_bundle: "Bundle",
   sale_starts: "On sale {date}",

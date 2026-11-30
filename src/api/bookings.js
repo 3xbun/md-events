@@ -229,12 +229,12 @@ export async function updateBookingFields(id, fields) {
 }
 
 /**
- * Single-fetch snapshot of both occupied seat labels and per-seat status map
- * ("pending" | "confirmed") for an event. Avoids making two parallel GETs to
- * NocoDB on every live poll tick.
+ * Derive { occupied, seatStates } from already-fetched booking records.
+ * Pure (no network) so callers that already hold the records — the admin
+ * seat view — don't refetch. Rules: cancelled bookings are ignored,
+ * pending counts as taken, CONFIRMED beats PENDING per seat.
  */
-export async function occupiedAndStates(eventId) {
-  const recs = await listBookingsForEvent(eventId);
+export function snapshotOfBookings(recs) {
   const taken = [];
   const map = {};
   for (const r of recs) {
@@ -260,6 +260,15 @@ export async function occupiedAndStates(eventId) {
     }
   }
   return { occupied: taken, seatStates: map };
+}
+
+/**
+ * Single-fetch snapshot of both occupied seat labels and per-seat status map
+ * ("pending" | "confirmed") for an event. Avoids making two parallel GETs to
+ * NocoDB on every live poll tick.
+ */
+export async function occupiedAndStates(eventId) {
+  return snapshotOfBookings(await listBookingsForEvent(eventId));
 }
 
 export const STATUSES = { PENDING, CONFIRMED, CANCELLED, RESERVED, PAID };
