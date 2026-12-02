@@ -494,6 +494,7 @@
       <section class="card list-section">
         <div class="list-head">
           <h2 class="section-title">{{ t("booking_history") }}</h2>
+          <div class="list-head-tools">
           <div class="status-tabs" role="tablist">
             <button
               v-for="tab in statusTabs"
@@ -508,6 +509,17 @@
               {{ t(tab.key) }}
               <span class="status-tab-count">{{ tab.count }}</span>
             </button>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm export-btn"
+            :disabled="exportingExcel || !filteredBookings.length"
+            :title="t('export_excel')"
+            @click="exportBookingsXlsx"
+          >
+            <i class="fa-duotone fa-solid fa-file-excel"></i>
+            <span>{{ exportingExcel ? t("exporting_excel") : t("export_excel") }}</span>
+          </button>
           </div>
         </div>
         <div v-if="!filteredBookings.length" class="state empty">
@@ -1256,6 +1268,31 @@ const statusTabs = computed(() => {
 const filteredBookings = computed(() =>
   bookings.value.filter((b) => statusKeyOf(b.fields.Status) === bookingFilter.value)
 );
+
+// Excel export of the CURRENT tab. The xlsx library is code-split so only an
+// admin who clicks the button ever downloads it.
+const exportingExcel = ref(false);
+async function exportBookingsXlsx() {
+  if (exportingExcel.value || !filteredBookings.value.length) return;
+  exportingExcel.value = true;
+  try {
+    const { exportBookings } = await import("../exportBookings.js");
+    const d = new Date();
+    const stamp = [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, "0"),
+      String(d.getDate()).padStart(2, "0"),
+    ].join("-");
+    exportBookings(filteredBookings.value, {
+      sheetName: bookingFilter.value,
+      filename: `md-events-bookings-${bookingFilter.value}-${stamp}.xlsx`,
+    });
+  } catch (e) {
+    console.error("export failed", e);
+  } finally {
+    exportingExcel.value = false;
+  }
+}
 const statusPill = (s) => {
   const k = String(s || "").toLowerCase();
   if (k === "confirmed" || k === "paid") return "on";
@@ -1923,6 +1960,16 @@ onMounted(async () => {
 }
 .list-head .section-title {
   margin: 0;
+}
+.list-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.export-btn {
+  white-space: nowrap;
 }
 /* booking-history status filter */
 .status-tabs {

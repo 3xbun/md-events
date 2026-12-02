@@ -187,6 +187,8 @@ export const en = {
   booking_history: "Booking history",
   empty_history: "No bookings yet",
   empty_filter: "No {status} bookings.",
+  export_excel: "Export Excel",
+  exporting_excel: "Exporting…",
   status: "Status",
   occupied: "Taken",
   seat_rows: "Rows",
