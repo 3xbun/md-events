@@ -456,6 +456,8 @@ async function pay() {
       // has proof of payment up front.
       PaidAt: financeFlow.value ? null : String(form.paidAt || "").trim(),
       Slip: slipUrl.value || null,
+      ShowDate: event.value?.fields?.ShowDate ?? null,
+      ShowTime: event.value?.fields?.StartTime ?? null,
     });
     saveMyReservation({
       code,
