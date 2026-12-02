@@ -141,9 +141,9 @@ export async function seatStates(eventId) {
 /**
  * Create a booking and link it to its event.
  * booking: { CustomerName, Email, Phone, Seats:[...], SeatCount, Total,
- *            Status (default: pending), CardLast4, ShowDate, ShowTime }
- * ShowDate/ShowTime are denormalised copies of the event's show date/start
- * time so the bookings grid is readable without opening the event.
+ *            Status (default: pending), CardLast4 }
+ * ShowDate/ShowTime are Lookup columns in NocoDB (derived from the event
+ * relation) — never send them in the create payload.
  */
 export async function createBooking(eventId, booking) {
   const res = await axios.post(
@@ -162,8 +162,6 @@ export async function createBooking(eventId, booking) {
         CardLast4: booking.CardLast4,
         PaidAt: booking.PaidAt ?? null,
         Slip: booking.Slip || null,
-        ShowDate: booking.ShowDate ? String(booking.ShowDate).slice(0, 10) : null,
-        ShowTime: booking.ShowTime || null,
       },
     },
     { headers: hdrs() }
