@@ -84,6 +84,14 @@
         <div class="finance-instr-body" v-html="financeInstructionsHtml"></div>
       </div>
 
+      <TicketCard
+        v-if="booking"
+        :event="event"
+        :booking="booking"
+        :status-key="statusKey"
+        :share-url="shareUrl"
+      />
+
       <div class="code-box" v-if="booking">
         <span class="muted">{{ t("booking_code") }}</span>
         <div class="code-row">
@@ -220,6 +228,7 @@ import { ref, computed, onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "../i18n.js";
 import QrCanvas from "../components/QrCanvas.vue";
+import TicketCard from "../components/TicketCard.vue";
 import {
   findBookingByCode,
   isConfirmedStatus,

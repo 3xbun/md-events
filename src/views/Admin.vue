@@ -647,6 +647,37 @@
             <span>{{ t("booking_code") }}</span>
             <b>{{ activeBooking.fields.BookingCode }}</b>
           </div>
+          <div class="md-row md-row-ticket">
+            <span>
+              <i class="fa-duotone fa-solid fa-link"></i>
+              {{ t("ticket_link") }}
+            </span>
+            <span class="ticket-link-actions">
+              <button
+                class="slip-view-btn"
+                type="button"
+                @click="copyTicketLink(activeBooking)"
+              >
+                <i
+                  :class="
+                    ticketCopied
+                      ? 'fa-solid fa-check'
+                      : 'fa-duotone fa-solid fa-copy'
+                  "
+                ></i>
+                {{ ticketCopied ? t("copied") : t("copy_link") }}
+              </button>
+              <a
+                class="slip-view-btn"
+                :href="ticketUrlOf(activeBooking)"
+                target="_blank"
+                rel="noopener"
+              >
+                <i class="fa-solid fa-up-right-from-square"></i>
+                {{ t("ticket_open") }}
+              </a>
+            </span>
+          </div>
           <div class="md-row">
             <span>{{ t("event_name") }}</span>
             <b>{{ activeBooking.fields._event }}</b>
@@ -861,6 +892,36 @@ const bookNotes = ref("");
 const bookSlipUrl = ref("");
 const bookSlipUploading = ref(false);
 const adminSlipInput = ref(null);
+const ticketCopied = ref(false);
+
+/** Public ticket URL (same origin as the customer-facing app). */
+function ticketUrlOf(b) {
+  const code = String(b?.fields?.BookingCode || "").trim();
+  return `${window.location.origin}/confirmation/${encodeURIComponent(code)}`;
+}
+
+async function copyTicketLink(b) {
+  const url = ticketUrlOf(b);
+  if (!String(b?.fields?.BookingCode || "").trim()) return;
+  try {
+    await navigator.clipboard?.writeText(url);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = url;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+    } catch {
+      /* ignore */
+    }
+    ta.remove();
+  }
+  ticketCopied.value = true;
+  setTimeout(() => (ticketCopied.value = false), 2000);
+}
 
 async function onAdminSlipFile(e) {
   const file = e.target.files?.[0];
@@ -2575,6 +2636,20 @@ onMounted(async () => {
 }
 .slip-view-btn:hover {
   border-color: var(--accent-soft);
+}
+.ticket-link-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.ticket-link-actions a.slip-view-btn {
+  text-decoration: none;
+  color: inherit;
+}
+.md-row-ticket {
+  align-items: center;
 }
 .slip-viewer-backdrop {
   position: fixed;
