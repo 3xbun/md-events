@@ -32,7 +32,7 @@ export const th = {
   seat_free: "ว่าง",
   select_seats_hint: "กรุณาเลือกที่นั่งที่ต้องการ",
   max_select_hint: "เลือกได้สูงสุด {count} ที่นั่ง",
-  finance_only_hint: "เลือกได้สูงสุด {count} ที่นั่ง · ฉเพะค ที่นั่ง ฟัายการงเง",
+  finance_only_hint: "เลือกได้สูงสุด {count} ที่นั่ง · เฉพาะที่นั่งผู้สนับสนุน",
   error_finance_mix: "ที่นั่งผู้สนับสนุนไม่สามารถเลือกรวมกับที่นั่งปกติได้ กรุณาเลือกที่นั่งเพียงแบบเดียว",
   total_seats: "จำนวนที่นั่งทั้งหมด",
   total_thb: "ราคารวมทั้งหมด {count} บาท",
@@ -61,7 +61,7 @@ export const th = {
   finance_pending_note: "ที่นั่งของคุณถูกสำรองไว้แล้ว รอการยืนยัน",
   finance_instructions_label: "การชำระเงิน",
   slip_label: "สลิปการโอน",
-  slip_hint: "นแบ่รูปสลิปการโอน",  slip_pick: "เลืกหรือท่ายรูป",
+  slip_hint: "แนบรูปสลิปการโอน",  slip_pick: "เลือกหรือถ่ายรูป",
 
   processing: "กำลังสร้างรายการจอง...",
 
@@ -85,7 +85,7 @@ export const th = {
   my_reservation: "การจองของฉัน",
   reservation_list: "การจองที่บันทึกไว้",
   reservation_list_sub: "แตะที่การจองเพื่อเปิดดู",
-  reservation_list_empty: "ยังไม่มีการจองบนอุปกรณ์นี้ ลงทะเบียน หรือสแกน QR Code จากอุปกรณ์อื่น",
+  reservation_list_empty: "ยังไม่มีการจองที่บันทึกไว้บนอุปกรณ์นี้ บันทึกจากหน้าการจอง หรือสแกน QR Code จากอุปกรณ์อื่น",
   reservation_remove: "นำการจองออกจากอุปกรณ์นี้",
   share_btn: "ส่งให้ผู้อื่น",
   share_sub: "สแกน QR นี้ด้วยอุปกรณ์ของผู้รับเพื่อบันทึกการจองนี้",
@@ -141,6 +141,6 @@ export const th = {
   ticket_open: "เปิดตั๋ว",
   lang_th: "ไทย",
   lang_en: "EN",
-  sales_open: "ฟีด้ชัย {date}",
-  zone_opens: "ฟีด้ {date}",
+  sales_open: "เปิดขาย {date}",
+  zone_opens: "เปิดขาย {date}",
 };
