@@ -18,6 +18,8 @@ const PAID = "paid";
 
 // Pending bookings unpaid after 3 days are auto-rejected and their seats freed.
 export const PAYMENT_EXPIRE_MS = 3 * 24 * 60 * 60 * 1000;
+// Columns the seat map / occupancy snapshot needs (skip the heavy Slip image).
+const SNAP_FIELDS = "Seats,Status,CreatedAt";
 
 /**
  * Parse a NocoDB timestamp ("YYYY-MM-DD HH:MM:SS.sss+00:00" or ISO) into epoch ms.
@@ -70,10 +72,16 @@ async function expireStaleBookings(recs) {
  * Auto-cancels pending bookings older than 3 days so seats are freed.
  * Returns an array of booking records (v3 shape {id, fields}).
  */
-export async function listBookingsForEvent(eventId) {
+export async function listBookingsForEvent(eventId, { fields = null } = {}) {
   try {
+    const params = { where: `(EventId,eq,${Number(eventId)})`, limit: "500" };
+    // Seat-map / occupancy callers only need these three columns. Without the
+    // projection NocoDB returns EVERY column including each booking's `Slip`
+    // base64 image (~80 kB each → ~25 MB / 10+ s per event). With it: ~20 KB /
+    // <0.5 s. Full-record callers (admin) omit `fields` and get everything.
+    if (fields) params.fields = fields;
     const res = await axios.get(url(), {
-      params: { where: `(EventId,eq,${Number(eventId)})`, limit: "500" },
+      params,
       headers: hdrs(),
     });
     const recs = res.data?.records ?? [];
@@ -89,7 +97,7 @@ export async function listBookingsForEvent(eventId) {
  * admin verifies the payment.
  */
 export async function occupiedSeats(eventId) {
-  const recs = await listBookingsForEvent(eventId);
+  const recs = await listBookingsForEvent(eventId, { fields: SNAP_FIELDS });
   const taken = [];
   for (const r of recs) {
     const st = r.fields?.Status;
@@ -115,7 +123,7 @@ export async function occupiedSeats(eventId) {
  * an already-verified seat back to the pending clock badge.
  */
 export async function seatStates(eventId) {
-  const recs = await listBookingsForEvent(eventId);
+  const recs = await listBookingsForEvent(eventId, { fields: SNAP_FIELDS });
   const map = {};
   for (const r of recs) {
     const st = String(r.fields?.Status || "").toLowerCase();
@@ -274,7 +282,7 @@ export function snapshotOfBookings(recs) {
  * NocoDB on every live poll tick.
  */
 export async function occupiedAndStates(eventId) {
-  return snapshotOfBookings(await listBookingsForEvent(eventId));
+  return snapshotOfBookings(await listBookingsForEvent(eventId, { fields: SNAP_FIELDS }));
 }
 
 export const STATUSES = { PENDING, CONFIRMED, CANCELLED, RESERVED, PAID };

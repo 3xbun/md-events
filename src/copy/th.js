@@ -24,6 +24,7 @@ export const th = {
   zones_empty: "ไม่มีโซน — ใช้ราคาเดียวทุกที่นั่ง",
   zones_uncovered: "แถว {rows} ไม่อยู่ในโซนใดๆ จะใช้ราคาพื้นฐาน",
   seat_map: "ผังที่นั่ง",
+  seats_loading: "กำลังโหลดผังที่นั่ง...",
   stage: "เวที",
   seat_selected: "เลือกแล้ว",
   seat_pending: "รอชำระเงิน",

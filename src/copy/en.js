@@ -22,6 +22,7 @@ export const en = {
   zones_uncovered:
     "Rows {rows} are not in any zone — they use the base price.",
   seat_map: "Seat map",
+  seats_loading: "Loading seats…",
   stage: "Stage",
   seat_selected: "Selected",
   seat_pending: "Pending payment",

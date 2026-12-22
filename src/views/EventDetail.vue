@@ -87,7 +87,12 @@
             {{ reservedZoneLabel(rg) }}
           </span>
         </div>
+        <div v-if="occupancyLoading" class="state seat-map-loading">
+          <i class="fa-solid fa-spinner fa-spin"></i>
+          <span>{{ t("seats_loading") }}</span>
+        </div>
         <SeatGrid
+          v-else
           :total-rows="totalRowsOf(event)"
           :max-column="Number(event.fields.MaxColumn) || 26"
           :front-rows="frontRowsOf(event)"
@@ -171,6 +176,9 @@ const router = useRouter();
 
 const event = ref(null);
 const loading = ref(true);
+// Occupancy snapshot not yet in hand: keep the seat grid hidden so every seat
+// does not briefly look free (and tappable) while the bookings load.
+const occupancyLoading = ref(true);
 const checkingOut = ref(false);
 const occupied = ref([]);
 const seatStates = ref({});
@@ -362,6 +370,7 @@ function goBack() {
 }
 async function startCheckout() {
   if (!event.value || !selected.value.length || checkingOut.value) return;
+  if (occupancyLoading.value) return;
   checkingOut.value = true;
   try {
     const snap = await occupiedAndStates(event.value.id);
@@ -401,7 +410,7 @@ function pruneTakenFromSelected(takenSet) {
 }
 
 async function pollOccupancy() {
-  if (!event.value?.id) return;
+  if (!event.value?.id || occupancyLoading.value) return;
   try {
     const snap = await occupiedAndStates(event.value.id);
     occupied.value = snap.occupied;
@@ -418,6 +427,7 @@ async function pollOccupancy() {
 async function load() {
   const id = route.params.id;
   loading.value = true;
+  occupancyLoading.value = true;
   selected.value = [];
   seatStates.value = {};
   const notice = consumeReturnNotice();
@@ -431,11 +441,15 @@ async function load() {
       const snap = await occupiedAndStates(ev.id);
       occupied.value = snap.occupied;
       seatStates.value = snap.seatStates;
+      pruneTakenFromSelected(
+        new Set(snap.occupied.map((s) => String(s).toUpperCase()))
+      );
     }
   } catch (e) {
     console.error(e);
     event.value = null;
   } finally {
+    occupancyLoading.value = false;
     loading.value = false;
   }
 }
